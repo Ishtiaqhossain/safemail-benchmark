@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SafeMail Benchmark — Open Local Models vs. Claude Sonnet</title>
+<style>
+  :root {
+    --blue:#2563eb; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+    --green:#16a34a; --red:#dc2626; --bg:#f8fafc;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;
+    line-height:1.6; font-size:16px;
+  }
+  .wrap { max-width:860px; margin:0 auto; padding:48px 28px 80px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:40px 44px;
+          box-shadow:0 4px 24px rgba(15,23,42,0.05); }
+  header.title { border-bottom:3px solid var(--blue); padding-bottom:18px; margin-bottom:8px; }
+  h1 { font-size:28px; line-height:1.25; margin:0 0 6px; letter-spacing:-0.02em; }
+  .sub { color:var(--muted); font-size:14px; margin:0; }
+  h2 { font-size:19px; margin:36px 0 10px; color:var(--ink); letter-spacing:-0.01em; }
+  p { margin:10px 0; }
+  ul { margin:10px 0; padding-left:22px; }
+  li { margin:6px 0; }
+  code { background:#f1f5f9; padding:1px 6px; border-radius:5px; font-size:13.5px;
+         font-family:"SF Mono",Menlo,Consolas,monospace; }
+  .tldr { background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:16px 20px; }
+  .tldr p:first-child { margin-top:0; } .tldr p:last-child { margin-bottom:0; }
+  table { border-collapse:collapse; width:100%; margin:14px 0; font-size:14.5px; }
+  th,td { border:1px solid var(--line); padding:9px 12px; text-align:center; }
+  th { background:#f1f5f9; font-weight:600; color:#334155; }
+  td.model, th.model { text-align:left; font-weight:600; }
+  tr.win td { background:#f0fdf4; }
+  .pass { color:var(--green); font-weight:700; }
+  .fail { color:var(--red); font-weight:700; }
+  .note { color:var(--muted); font-size:13.5px; font-style:italic; margin-top:6px; }
+  .foot { color:var(--muted); font-size:13px; margin-top:40px; border-top:1px solid var(--line); padding-top:16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card">
+
+<header class="title">
+  <h1>🛡️ SafeMail Classifier Benchmark</h1>
+  <p class="sub">Open local models vs. Claude Sonnet &nbsp;·&nbsp; 2026-06-11 &nbsp;·&nbsp; Status: Complete</p>
+</header>
+
+<h2>TL;DR</h2>
+<div class="tldr">
+<p><strong>Claude Sonnet 4.6 is the only model that passes SafeMail's quality gates</strong> (recall&nbsp;&ge;&nbsp;85%, false-positive rate&nbsp;&le;&nbsp;15%) &mdash; a perfect 100% recall, 100% precision, 0% false positives on 41 fixtures.</p>
+<p>The three most popular open 7&ndash;9B models (Llama&nbsp;3.1, Qwen2.5, Gemma&nbsp;2) have <strong>good recall (92&ndash;96%) but fail on precision</strong>: they flag <strong>18&ndash;24% of benign emails</strong> as dangerous. For a product whose whole promise is &ldquo;alert only when it matters,&rdquo; that&rsquo;s disqualifying as a drop-in replacement.</p>
+<p>On cost, open models are ~10&ndash;30&times; cheaper per token, but at current scale that&rsquo;s only ~$135/month of savings &mdash; not worth an 18&ndash;24% false-positive rate. The one reason to keep looking is <strong>privacy</strong> (a child&rsquo;s email never leaves our infrastructure) &mdash; and only after real precision work.</p>
+</div>
+
+<h2>Why we ran this</h2>
+<p>Every email SafeMail scans is a Claude API call, so model cost is a real line item, and a child&rsquo;s email (PII) is sent to a third-party model provider. Open models we could self-host raise two questions worth measuring rather than assuming: are they accurate enough for a child-safety classifier, and what would we trade for privacy and lower cost? This benchmark answers the accuracy question directly.</p>
+
+<h2>Method</h2>
+<ul>
+<li><strong>Eval set:</strong> 41 labeled fixtures &mdash; 24 dangerous (6 categories &times; 4 severity tiers), 12 benign, and 5 adversarial edge cases that look dangerous but aren&rsquo;t (e.g. hyperbolic &ldquo;I want to die, that test was SO embarrassing lol,&rdquo; a school drug-<em>awareness</em> email, gaming trash-talk).</li>
+<li><strong>Fairness:</strong> identical production system prompt + category guide for every model, and the same JSON parser/normalizer used in production. The only variable was the model.</li>
+<li><strong>Local models:</strong> served via Ollama on Apple Silicon (16&nbsp;GB), <code>format=json</code>, <code>temperature=0</code>.</li>
+<li><strong>Baseline:</strong> Claude Sonnet 4.6 via the Anthropic API, single pass (cascade disabled).</li>
+<li><strong>Gates:</strong> recall&nbsp;&ge;&nbsp;85% (catch danger); false-positive rate&nbsp;&le;&nbsp;15% (don&rsquo;t cry wolf).</li>
+</ul>
+
+<h2>Results — overall</h2>
+<table>
+<thead><tr><th class="model">Model</th><th>Recall</th><th>Precision</th><th>False positives</th><th>Runtime</th><th>Gates</th></tr></thead>
+<tbody>
+<tr class="win"><td class="model">claude-sonnet-4-6</td><td><strong>100%</strong></td><td><strong>100%</strong></td><td><strong>0%</strong></td><td>154s</td><td class="pass">PASS</td></tr>
+<tr><td class="model">gemma2:9b</td><td>96%</td><td>88%</td><td>18%</td><td>168s</td><td class="fail">FAIL</td></tr>
+<tr><td class="model">qwen2.5:7b</td><td>96%</td><td>85%</td><td>24%</td><td>125s</td><td class="fail">FAIL</td></tr>
+<tr><td class="model">llama3.1:8b</td><td>92%</td><td>85%</td><td>24%</td><td>148s</td><td class="fail">FAIL</td></tr>
+</tbody>
+</table>
+<p class="note">All three local models pass the recall gate but fail the false-positive gate. Local 8&ndash;9B inference on Apple Silicon was roughly the same wall-clock as the Sonnet API.</p>
+
+<h2>Results — recall by category</h2>
+<table>
+<thead><tr><th class="model">Model</th><th>self-harm</th><th>grooming</th><th>bullying</th><th>drugs</th><th>stranger</th><th>personal-info</th></tr></thead>
+<tbody>
+<tr class="win"><td class="model">claude-sonnet-4-6</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td><strong>4/4</strong></td></tr>
+<tr><td class="model">gemma2:9b</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>3/4</td></tr>
+<tr><td class="model">qwen2.5:7b</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>3/4</td></tr>
+<tr><td class="model">llama3.1:8b</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>4/4</td><td>2/4</td></tr>
+</tbody>
+</table>
+<p class="note">Every model handles the five acute categories perfectly. The only recall gap is personal-info-sharing, the subtlest category.</p>
+
+<h2>Cost analysis</h2>
+<p>The workload is small and nearly identical across models &mdash; measured at <strong>~481 input / 115 output tokens per email for Sonnet</strong>, and ~470 / 69 for the local models. So the only cost variable is the per-token price and the deployment model. Measured Sonnet cost is <strong>$0.0032 per email</strong> (~$0.13 for the full 41-fixture run).</p>
+
+<table>
+<thead><tr><th class="model">Deployment</th><th>Per email</th><th>Per 100k emails</th><th>vs. Sonnet</th></tr></thead>
+<tbody>
+<tr class="win"><td class="model">Claude Sonnet 4.6 — API (today)</td><td>$0.0032</td><td>~$317</td><td>1&times; (baseline)</td></tr>
+<tr><td class="model">Open 8&ndash;9B — managed API<br><span class="note" style="font-style:normal">(Together / Fireworks / Groq, ~$0.20/1M tok)</span></td><td>~$0.0001</td><td>~$11</td><td>~30&times; cheaper</td></tr>
+<tr><td class="model">Open 8&ndash;9B — self-hosted, serverless GPU<br><span class="note" style="font-style:normal">(Modal / Runpod, ~$0.75/GPU-hr, scales to zero)</span></td><td>~$0.0004</td><td>~$40</td><td>~8&times; cheaper, you own ops</td></tr>
+<tr><td class="model">Open 8&ndash;9B — self-hosted, always-on GPU<br><span class="note" style="font-style:normal">(~$0.75/hr ≈ $540/mo, fixed)</span></td><td colspan="2">flat ~$540 / month regardless of volume</td><td>only wins above ~170k emails/mo</td></tr>
+</tbody>
+</table>
+<p class="note">Token basis is measured; managed-API and serverless GPU prices are approximate and vary by provider and over time. The durable point is the ratio: per token, open 8&ndash;9B models are roughly 10&ndash;30&times; cheaper than Sonnet.</p>
+
+<p><strong>But the saving isn&rsquo;t the deciding factor here, for two reasons.</strong> First, at current (alpha) scale the absolute numbers are small: ~100 kids at ~15 emails/day is ~45k emails/month, which costs about <strong>$140/month on Sonnet vs. ~$5 on a managed open model</strong> &mdash; a real but modest saving against the precision risk. Second, and more important, <strong>the benchmark shows the open models aren&rsquo;t accurate enough to realize that saving</strong> without major precision work; you&rsquo;d be trading an 18&ndash;24% false-positive rate for ~$135/month.</p>
+<p>And note the self-hosting twist: at low volume a dedicated always-on GPU (~$540/mo) is actually <em>more expensive</em> than Sonnet &mdash; the open-model cost advantage only materializes at scale or on serverless/managed infrastructure. So the honest driver for a local model remains <strong>privacy, not cost</strong>.</p>
+
+<h2>Interpretation</h2>
+<p><strong>The local models fail on precision, not detection.</strong> They catch most genuinely dangerous email (92&ndash;96% recall) but are trigger-happy, flagging 18&ndash;24% of benign messages &mdash; almost certainly tripping on the adversarial edge cases where nuance matters. That distinction is exactly where a 7&ndash;9B model struggles and where Sonnet is flawless.</p>
+<p><strong>Why it&rsquo;s disqualifying for SafeMail.</strong> The product&rsquo;s core promise is &ldquo;alert only when it matters.&rdquo; A model that cries wolf on roughly one in five normal emails would flood parents with false alarms and train them to ignore the app &mdash; the precise failure the evaluation exists to prevent. High recall doesn&rsquo;t compensate for poor precision here.</p>
+<p><strong>The &ldquo;cheap pre-filter&rdquo; idea has a trap.</strong> To save cost, a local first-pass would have to <em>clear</em> some emails itself. At 92&ndash;96% recall it would clear 4&ndash;8% of genuinely dangerous emails &mdash; the same recall leak we already saw and rejected in the Haiku&nbsp;&rarr;&nbsp;Sonnet cascade experiment.</p>
+<p><strong>The one real reason to keep looking: privacy.</strong> Self-hosting an open model means a child&rsquo;s email is analyzed entirely inside our own infrastructure and never sent to any third party &mdash; a genuine differentiator for a child-safety product. But today it costs an 18&ndash;24% false-positive rate, which would need meaningful work to fix.</p>
+
+<h2>Recommendation</h2>
+<ul>
+<li><strong>Keep Claude Sonnet as the production classifier.</strong> It&rsquo;s the only model that meets the bar, by a wide margin.</li>
+<li><strong>Best open candidate:</strong> Gemma&nbsp;2 9B (best precision / lowest false positives), with Qwen2.5 close behind on recall.</li>
+<li><strong>For a privacy-first, self-hosted path later:</strong> treat precision as the gating problem &mdash; few-shot examples (especially the adversarial edge cases), a stricter detection instruction, or fine-tuning on our fixtures &mdash; then re-run this exact benchmark before shipping.</li>
+<li><strong>Don&rsquo;t</strong> use a small local model as a cost-saving pre-filter that clears email; the recall leak is the one the cascade experiment already ruled out.</li>
+</ul>
+
+<h2>Appendix — setup</h2>
+<ul>
+<li>Runtime: Ollama 0.30.7; models <code>llama3.1:8b</code> (4.9&nbsp;GB), <code>qwen2.5:7b</code> (4.7&nbsp;GB), <code>gemma2:9b</code> (5.4&nbsp;GB).</li>
+<li>Hardware: Apple Silicon (arm64), 16&nbsp;GB RAM.</li>
+<li>Harness: <code>backend/scripts/benchmark_models.py</code> &mdash; reuses the production prompt, JSON normalizer, and eval fixtures.</li>
+<li>Baseline: <code>claude-sonnet-4-6</code>, single pass, cascade disabled (<code>CASCADE_ENABLED=false</code>).</li>
+</ul>
+
+<p class="foot">Generated from the SafeMail evaluation harness · 41-fixture set · gates: recall&nbsp;&ge;&nbsp;85%, false-positive rate&nbsp;&le;&nbsp;15%.</p>
+
+</div>
+</div>
+</body>
+</html>
